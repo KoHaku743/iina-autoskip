@@ -1,0 +1,7 @@
+{
+  "name": "iina-auto-skip-intro",
+  "version": "1.0.0",
+  "description": "IINA plugin to auto skip show intros (manual marking + auto skip).",
+  "main": "src/main.js",
+  "license": "MIT"
+}

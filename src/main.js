@@ -1,0 +1,21 @@
+(function () {
+  'use strict';
+  const PREF_KEY = 'autoSkipIntro.store';
+  const PREF_ENABLED_KEY = 'autoSkipIntro.enabled';
+  const DEFAULT_SKIP_WAIT_MS = 800;
+  function getApi() { if (typeof iina !== 'undefined') return iina; if (typeof IINA !== 'undefined') return IINA; return null; }
+  const api = getApi();
+  function log(...a){try{(api&&api.console?api.console.log:console.log)('[AutoSkipIntro]',...a);}catch(e){console.log('[AutoSkipIntro]',...a);}}
+  function showOSD(m){try{if(!api)return;if(api.core&&api.core.showOSD)return api.core.showOSD(m);if(api.mpv&&api.mpv.command)return api.mpv.command('show-text',m);}catch(e){log('OSD error',e);}}
+  function prefGet(k,f){try{if(!api)return f;if(api.preferences&&api.preferences.get){const v=api.preferences.get(k);return v===undefined?f:v;}if(api.store&&api.store.getItem){const r=api.store.getItem(k);return r===null?f:JSON.parse(r);}}catch(e){log('prefGet error',e);}return f;}
+  function prefSet(k,v){try{if(!api)return;if(api.preferences&&api.preferences.set)return api.preferences.set(k,v);if(api.store&&api.store.setItem)return api.store.setItem(k,JSON.stringify(v));}catch(e){log('prefSet error',e);}}
+  function loadStore(){const r=prefGet(PREF_KEY,{});return(!r||typeof r!=='object')?{}:r;} function saveStore(s){prefSet(PREF_KEY,s);} function isEnabled(){return prefGet(PREF_ENABLED_KEY,true);} function setEnabled(v){prefSet(PREF_ENABLED_KEY,!!v);}
+  function deriveShowKey(p){if(!p||typeof p!=='string')return p||'unknown';try{p=p.replace(/\\/g,'/');const parts=p.split('/').filter(Boolean);if(parts.length>=2){const f=parts[parts.length-1];const pr=parts[parts.length-2];const n=f.replace(/\.[^.]+$/,'');const s=n.replace(/S?\d{1,2}E?\d{1,2}/i,'').replace(/-?\[.*\]|-?\(.*\)/g,'').trim();return(pr+'|'+s).toLowerCase();}return p.toLowerCase();}catch(e){return p.toLowerCase();}}
+  async function getCurrentFilePath(){try{if(!api)return null;if(api.core&&api.core.getFilename)return api.core.getFilename();if(api.mpv&&api.mpv.getProperty)return await api.mpv.getProperty('path');}catch(e){log('getCurrentFilePath',e);}return null;}
+  async function getTimePos(){try{if(!api)return 0;if(api.mpv&&api.mpv.getProperty){const t=await api.mpv.getProperty('time-pos');return typeof t==='number'?t:parseFloat(t)||0;}}catch(e){log('getTimePos',e);}return 0;}
+  async function seekAbsolute(s){try{if(!api)return;if(api.mpv&&api.mpv.command)return api.mpv.command('seek',String(s),'absolute');}catch(e){log('seekAbs',e);}}
+  async function handleFileOpened(){try{const store=loadStore();if(!isEnabled())return;const path=await getCurrentFilePath();if(!path)return;const k=deriveShowKey(path);const skip=store[k];if(!skip)return;setTimeout(async()=>{const cur=await getTimePos();if(cur<10){await seekAbsolute(skip);showOSD(`Auto-skip intro → ${skip.toFixed(1)}s`);}},DEFAULT_SKIP_WAIT_MS);}catch(e){log('handleFileOpened',e);}}
+  async function cmd_markIntroEnd(){const p=await getCurrentFilePath();if(!p){showOSD('No path');return;}const k=deriveShowKey(p);const t=await getTimePos();const s=loadStore();s[k]=Math.round(t);saveStore(s);showOSD(`Recorded intro end at ${s[k]}s`);}
+  async function cmd_toggleAutoSkip(){const c=isEnabled();setEnabled(!c);showOSD(`AutoSkipIntro: ${!c?'enabled':'disabled'}`);} async function cmd_forgetShow(){const p=await getCurrentFilePath();if(!p){showOSD('No path');return;}const k=deriveShowKey(p);const s=loadStore();if(s[k]){delete s[k];saveStore(s);showOSD('Forgot this show');}else showOSD('No recorded skip for this show');}
+  function registerCommands(){if(api.registerCommand){api.registerCommand('markIntroEnd',cmd_markIntroEnd);api.registerCommand('toggleAutoSkip',cmd_toggleAutoSkip);api.registerCommand('forgetShow',cmd_forgetShow);}else{globalThis.markIntroEnd=cmd_markIntroEnd;globalThis.toggleAutoSkip=cmd_toggleAutoSkip;globalThis.forgetShow=cmd_forgetShow;}} function registerEvents(){if(api.event&&api.event.on){api.event.on('fileOpened',handleFileOpened);}}
+  (function init(){registerCommands();registerEvents();log('AutoSkipIntro initialized');})();})();
